@@ -1,0 +1,15 @@
+// Add a test-only Kotlin source root without editing either checkout or its application APK.
+def script = gradle.startParameter.initScripts.find { it.name == 'preview.init.gradle' }
+def probeRoot = new File(script.parentFile, 'src').canonicalFile
+if (!new File(probeRoot, 'XhtmlProof.kt').isFile()) {
+    throw new GradleException("Missing XhtmlProof.kt in ${probeRoot}")
+}
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                dsl.sourceSets.getByName('androidTest').kotlin.directories.add(probeRoot.path)
+            }
+        }
+    }
+}

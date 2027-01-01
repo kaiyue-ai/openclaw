@@ -47,16 +47,19 @@ jobs:
           npm install -g pnpm@12.15.0
           pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...'
           df -h .
-      - name: Compile, run ChatLinkPreviewTest and build the installed app
+      - name: Compile, run ChatLinkPreviewTest and assemble both APKs
         working-directory: source/apps/android
         run: |
           set -euo pipefail
-          ./gradlew --max-workers=3 --console=plain :app:compilePlayDebugKotlin :app:testPlayDebugUnitTest --tests ai.openclaw.app.ui.chat.ChatLinkPreviewTest :app:assemblePlayDebug
+          ./gradlew --max-workers=3 --console=plain --no-configuration-cache \
+            --init-script "$GITHUB_WORKSPACE/verifier/probe/preview.init.gradle" \
+            :app:compilePlayDebugKotlin :app:testPlayDebugUnitTest --tests ai.openclaw.app.ui.chat.ChatLinkPreviewTest \
+            :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest
           git diff --exit-code -- app/src/main app/src/test
-          sha256sum app/build/outputs/apk/play/debug/*.apk
+          sha256sum app/build/outputs/apk/play/debug/*.apk app/build/outputs/apk/androidTest/play/debug/*.apk
           grep '<testsuite ' app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
+          ./gradlew --stop
       - name: Run installed-app comparison
-        if: hashFiles('verifier/run-emulator.sh') != ''
         run: bash verifier/run-emulator.sh '${{ matrix.revision }}'
       - name: Save proof and test results
         if: always()
