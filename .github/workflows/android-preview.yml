@@ -1,0 +1,70 @@
+name: Android chat preview verification
+on:
+  push:
+    branches: [proof/android-xhtml-238239]
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android playDebug · ${{ matrix.revision }}
+    if: github.repository == 'kaiyue-ai/openclaw'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - revision: after
+            sha: f70d25541196cfe29a9af9c6a00e182786e28777
+          - revision: before
+            sha: 591b4d06522115b83a98dba434726451d4e242b0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verifier
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: openclaw/openclaw
+          ref: ${{ matrix.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Prepare Android SDK and pnpm
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0' platform-tools </dev/null
+          npm install -g pnpm@12.15.0
+          pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...'
+          df -h .
+      - name: Compile, run ChatLinkPreviewTest and build the installed app
+        working-directory: source/apps/android
+        run: |
+          set -euo pipefail
+          ./gradlew --max-workers=3 --console=plain :app:compilePlayDebugKotlin :app:testPlayDebugUnitTest --tests ai.openclaw.app.ui.chat.ChatLinkPreviewTest :app:assemblePlayDebug
+          git diff --exit-code -- app/src/main app/src/test
+          sha256sum app/build/outputs/apk/play/debug/*.apk
+          grep '<testsuite ' app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
+      - name: Run installed-app comparison
+        if: hashFiles('verifier/run-emulator.sh') != ''
+        run: bash verifier/run-emulator.sh '${{ matrix.revision }}'
+      - name: Save proof and test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-${{ matrix.revision }}
+          path: |
+            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
+            proof/
+          retention-days: 7
+          if-no-files-found: warn
