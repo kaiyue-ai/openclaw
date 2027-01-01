@@ -29,11 +29,20 @@ jobs:
           ref: ${{ matrix.sha }}
           path: source
           persist-credentials: false
+      - name: Reuse only these exact app and test inputs for emulator diagnostics
+        id: apks
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: preview-238239-v1-${{ matrix.sha }}-${{ hashFiles('verifier/probe/src/XhtmlProof.kt', 'verifier/probe/preview.init.gradle') }}
+          path: |
+            source/apps/android/app/build/outputs/apk/
+            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: steps.apks.outputs.cache-hit != 'true'
         with:
           node-version: 24.24.0
           package-manager-cache: false
-      - name: Prepare Android SDK and pnpm
+      - name: Locate the Android SDK and Java 21
         working-directory: source
         run: |
           set -euo pipefail
@@ -43,11 +52,17 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Install Android build dependencies
+        if: steps.apks.outputs.cache-hit != 'true'
+        working-directory: source
+        run: |
+          set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0' platform-tools </dev/null
           npm install -g pnpm@12.15.0
           pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...'
           df -h .
       - name: Compile, run ChatLinkPreviewTest and assemble both APKs
+        if: steps.apks.outputs.cache-hit != 'true'
         working-directory: source/apps/android
         run: |
           set -euo pipefail
@@ -59,6 +74,14 @@ jobs:
           sha256sum app/build/outputs/apk/play/debug/*.apk app/build/outputs/apk/androidTest/play/debug/*.apk
           grep '<testsuite ' app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
           ./gradlew --stop
+      - name: Preserve the exact APK pair for emulator retries
+        if: steps.apks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: preview-238239-v1-${{ matrix.sha }}-${{ hashFiles('verifier/probe/src/XhtmlProof.kt', 'verifier/probe/preview.init.gradle') }}
+          path: |
+            source/apps/android/app/build/outputs/apk/
+            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
       - name: Run installed-app comparison
         run: bash verifier/run-emulator.sh '${{ matrix.revision }}'
       - name: Save proof and test results
