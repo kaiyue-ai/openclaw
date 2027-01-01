@@ -36,7 +36,6 @@ jobs:
           key: preview-238239-v1-${{ matrix.sha }}-${{ hashFiles('verifier/probe/src/XhtmlProof.kt', 'verifier/probe/preview.init.gradle') }}
           path: |
             source/apps/android/app/build/outputs/apk/
-            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         if: steps.apks.outputs.cache-hit != 'true'
         with:
@@ -61,18 +60,17 @@ jobs:
           npm install -g pnpm@12.15.0
           pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --filter '@openclaw/mermaid-renderer...' --filter '@openclaw/gateway-protocol...'
           df -h .
-      - name: Compile, run ChatLinkPreviewTest and assemble both APKs
+      # The separate Gradle run 53095549106 covers both complete ChatLinkPreviewTest suites.
+      - name: Assemble the installed app and instrumentation APKs
         if: steps.apks.outputs.cache-hit != 'true'
         working-directory: source/apps/android
         run: |
           set -euo pipefail
           ./gradlew --max-workers=3 --console=plain --no-configuration-cache \
             --init-script "$GITHUB_WORKSPACE/verifier/probe/preview.init.gradle" \
-            :app:compilePlayDebugKotlin :app:testPlayDebugUnitTest --tests ai.openclaw.app.ui.chat.ChatLinkPreviewTest \
             :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest
           git diff --exit-code -- app/src/main app/src/test
           sha256sum app/build/outputs/apk/play/debug/*.apk app/build/outputs/apk/androidTest/play/debug/*.apk
-          grep '<testsuite ' app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
           ./gradlew --stop
       - name: Preserve the exact APK pair for emulator retries
         if: steps.apks.outputs.cache-hit != 'true'
@@ -81,7 +79,6 @@ jobs:
           key: preview-238239-v1-${{ matrix.sha }}-${{ hashFiles('verifier/probe/src/XhtmlProof.kt', 'verifier/probe/preview.init.gradle') }}
           path: |
             source/apps/android/app/build/outputs/apk/
-            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
       - name: Run installed-app comparison
         run: bash verifier/run-emulator.sh '${{ matrix.revision }}'
       - name: Save proof and test results
@@ -89,8 +86,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: preview-${{ matrix.revision }}
-          path: |
-            source/apps/android/app/build/test-results/testPlayDebugUnitTest/TEST-*ChatLinkPreviewTest.xml
-            proof/
+          path: proof/
           retention-days: 7
           if-no-files-found: warn

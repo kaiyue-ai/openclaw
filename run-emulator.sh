@@ -20,6 +20,7 @@ for page in "$x_url" "$h_url"; do
   curl -sSL --max-time 15 -A 'okhttp/5.5.1' -H 'Accept: text/html, application/xhtml+xml;q=0.9' \
     -w '%{response_code} %{content_type} %{url_effective}\n' -o /dev/null "$page" || true
 done
+df -h "$ANDROID_AVD_HOME"
 test -c /dev/kvm
 sudo chown "$(id -u):kvm" /dev/kvm
 sudo chmod 660 /dev/kvm
@@ -35,14 +36,21 @@ emulator -list-avds | tee "$RUNNER_TEMP/avds.txt"
 grep -Fxq preview "$RUNNER_TEMP/avds.txt"
 export ANDROID_SERIAL=emulator-5554
 adb start-server
-emulator -avd preview -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
+emulator -avd preview -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -partition-size 4096 \
   -gpu swiftshader -cores 2 -memory 2560 -camera-back none -camera-front none \
   >"$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
-trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+finish() {
+  if (( $? != 0 )); then
+    adb devices -l
+    tail -50 "$RUNNER_TEMP/emulator.log"
+  fi
+  timeout 10 adb emu kill >/dev/null 2>&1 || true
+}
+trap finish EXIT
 for i in {1..150}; do
   if ! kill -0 "$emulator_pid"; then tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; fi
-  if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+  if [[ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
   sleep 2
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
